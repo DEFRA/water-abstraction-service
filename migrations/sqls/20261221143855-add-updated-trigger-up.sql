@@ -1,7 +1,7 @@
 /*
   Currently, keeping a record's 'last updated' timestamp correct relies on every bit of code (and every data fix) that
-  updates it remembering to also set `date_updated` or `updated_at`. When this is missed the timestamp becomes
-  inaccurate.
+  updates it remembering to also set `date_updated`, `updated_at` or `modified`. When this is missed the timestamp
+  becomes inaccurate.
 
   To resolve this, we are moving the responsibility to the database. This migration
 
@@ -17,6 +17,7 @@
 BEGIN;
 
 -- 1. Add an `updated_at` column to the tables that don't have a 'last updated' column
+ALTER TABLE water.ar_analysis_licences ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE water.billing_volumes ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE water.licence_unregistrations ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE water.notify_templates ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
@@ -44,6 +45,16 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+CREATE OR REPLACE FUNCTION water.set_modified()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.modified IS NOT DISTINCT FROM OLD.modified THEN
+    NEW.modified := NOW();
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 -- 3. Add a trigger to each table in the `water` schema that has a 'last updated' column, excluding those we don't want
 -- one on. The trigger is named after the column, for example, `set_date_updated`, and calls the matching function.
 DO $$
@@ -63,12 +74,10 @@ BEGIN
     WHERE
       c.table_schema = 'water'
       AND t.table_type = 'BASE TABLE'
-      AND c.column_name IN ('date_updated', 'updated_at')
+      AND c.column_name IN ('date_updated', 'updated_at', 'modified')
       AND c.table_name NOT IN (
-        'ar_analysis_licences',
         'archive',
         'config',
-        'events',
         'job',
         'migrations',
         'task_config',
